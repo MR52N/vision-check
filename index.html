@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>視力検査（ランドルト環）</title>
+<style>
+  :root { --blue:#2b6cb0; --bg:#ffffff; --fg:#1a2733; --muted:#667; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font-family:-apple-system,"Segoe UI","Hiragino Kaku Gothic ProN",Meiryo,sans-serif; }
+  #app { min-height:100%; display:flex; flex-direction:column; align-items:center; }
+  .screen { width:100%; max-width:760px; padding:18px; display:none; }
+  .screen.on { display:block; }
+  h1 { font-size:22px; margin:6px 0 14px; }
+  h2 { font-size:16px; margin:16px 0 6px; }
+  p,label { line-height:1.7; }
+  .muted { color:var(--muted); font-size:13px; }
+  .card { border:1px solid #e2e8f0; border-radius:12px; padding:14px; margin:10px 0; }
+  button { font:inherit; padding:10px 16px; border-radius:10px; border:1px solid #cdd;
+    background:#f6f8fb; cursor:pointer; }
+  button.primary { background:var(--blue); color:#fff; border-color:var(--blue); font-size:17px; }
+  button:active { transform:translateY(1px); }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .seg button { background:#eef2f7; }
+  .seg button.sel { background:var(--blue); color:#fff; border-color:var(--blue); }
+  input[type=number]{ font:inherit; width:70px; padding:6px; border-radius:8px; border:1px solid #cdd; }
+  #calBar { height:40px; background:var(--blue); border-radius:4px; }
+  /* test */
+  #test { max-width:none; padding:0; }
+  #stage { position:relative; width:100%; height:100vh; display:flex; align-items:center; justify-content:center; }
+  #topbar { position:fixed; top:0; left:0; right:0; padding:10px 14px; color:var(--muted);
+    font-size:14px; display:flex; justify-content:space-between; }
+  #ccontain { }
+  #pad { position:fixed; bottom:16px; left:50%; transform:translateX(-50%);
+    display:grid; grid-template-columns:repeat(3,64px); grid-template-rows:repeat(3,64px); gap:6px; }
+  #pad button { font-size:22px; width:64px; height:64px; padding:0; }
+  #pad .hide { visibility:hidden; }
+  .big { font-size:40px; font-weight:bold; }
+  .result { font-size:34px; font-weight:bold; color:var(--blue); }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- 0. タイトル -->
+  <section id="s0" class="screen on">
+    <h1>視力検査（ランドルト環）</h1>
+    <p>ランドルト環（C字）のすき間の向きを答えて視力を測ります。</p>
+    <div class="card muted">
+      ※ これは<strong>スクリーニング</strong>です。正式な視力・度数は眼科／眼鏡店で確認してください。<br>
+      運転免許は「<strong>両眼で0.5以上（メガネ・コンタクト可）</strong>」です。
+    </div>
+    <button class="primary" onclick="go('s1')">はじめる</button>
+  </section>
+
+  <!-- 1. 較正 -->
+  <section id="s1" class="screen">
+    <h1>① 画面の較正</h1>
+    <p>クレジットカード（ICカード・免許証でも可）を画面に当て、下のバーの長さが<strong>横幅（85.6mm）にぴったり</strong>になるよう調整してください。</p>
+    <div class="card">
+      <div id="calBar"></div>
+      <div class="row" style="margin-top:10px">
+        <button onclick="calAdj(-4)">－ 短く</button>
+        <input id="calRange" type="range" min="120" max="900" step="1" style="flex:1" oninput="calSet(this.value)">
+        <button onclick="calAdj(4)">＋ 長く</button>
+      </div>
+      <div class="muted" id="calInfo" style="margin-top:8px"></div>
+    </div>
+    <p class="muted">← → キーでも微調整できます。</p>
+    <button class="primary" onclick="go('s2')">次へ</button>
+  </section>
+
+  <!-- 2. 設定 -->
+  <section id="s2" class="screen">
+    <h1>② 設定</h1>
+
+    <h2>検査距離</h2>
+    <div class="row seg" id="segDist">
+      <button data-v="20">20cm</button>
+      <button data-v="30" class="sel">30cm</button>
+      <button data-v="50">50cm</button>
+      <button data-v="custom">任意</button>
+      <input id="distCustom" type="number" min="10" placeholder="cm" style="display:none">
+    </div>
+    <p class="muted">※ 近い距離ほど高い視力は測りにくい（輪が小さくなりすぎる）。0.5以上をしっかり測るなら 2〜3m（任意）がおすすめ。</p>
+
+    <h2>方向モード</h2>
+    <div class="row seg" id="segMode">
+      <button data-v="4" class="sel">4方向（上下左右）</button>
+      <button data-v="8">8方向（斜めあり）</button>
+    </div>
+
+    <h2>測る目（反対の目は手で隠す）</h2>
+    <div class="row seg" id="segEye">
+      <button data-v="右眼">右眼</button>
+      <button data-v="左眼">左眼</button>
+      <button data-v="両眼" class="sel">両眼</button>
+    </div>
+
+    <h2>操作方法</h2>
+    <div class="row seg" id="segInput">
+      <button data-v="key" class="sel">キーボード</button>
+      <button data-v="btn">画面ボタン</button>
+      <button data-v="both">両方</button>
+    </div>
+    <p class="muted">キーボード：すき間の向きを 矢印キー。斜めは テンキー 7 9 1 3 、または Q(左上) E(右上) Z(左下) C(右下)。</p>
+
+    <div class="row" style="margin-top:14px">
+      <button class="primary" onclick="startTest()">検査開始</button>
+      <button onclick="go('s1')">較正に戻る</button>
+    </div>
+  </section>
+
+  <!-- 3. 検査 -->
+  <section id="test" class="screen">
+    <div id="stage">
+      <div id="topbar"><span id="prog"></span><span id="hint"></span></div>
+      <div id="ccontain"></div>
+      <div id="pad"></div>
+    </div>
+  </section>
+
+  <!-- 4. 結果 -->
+  <section id="s4" class="screen">
+    <h1>結果</h1>
+    <div id="resultBox"></div>
+    <div class="card muted">
+      ※ これはスクリーニングです。正式な視力・度数は眼科／眼鏡店で確認してください。<br>
+      運転免許は「両眼で0.5以上（メガネ・コンタクト可）」です。
+    </div>
+    <div class="row">
+      <button class="primary" onclick="startTest()">もう一度</button>
+      <button onclick="go('s2')">目を替えて測る</button>
+      <button onclick="go('s0')">最初へ</button>
+    </div>
+  </section>
+
+</div>
+
+<script>
+"use strict";
+const CARD_MM = 85.6;
+const LEVELS = [0.1,0.15,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1.0,1.2,1.5,2.0];
+const TRIALS = 4, PASS = 3;
+// 方向 → SVG回転角（すき間を右に描き、時計回りに回転）
+const DIRS4 = { right:0, down:90, left:180, up:270 };
+const DIRS8 = Object.assign({}, DIRS4, { downright:45, downleft:135, upleft:225, upright:315 });
+const KEYMAP = {
+  ArrowRight:"right", ArrowDown:"down", ArrowLeft:"left", ArrowUp:"up",
+  Numpad9:"upright", Numpad7:"upleft", Numpad1:"downleft", Numpad3:"downright",
+  KeyE:"upright", KeyQ:"upleft", KeyZ:"downleft", KeyC:"downright"
+};
+// 方向 → 画面パッドの矢印記号と配置(0..8, 中央4は空)
+const PAD = [
+  {dir:"upleft",  s:"↖", cell:0},{dir:"up",   s:"↑", cell:1},{dir:"upright",  s:"↗", cell:2},
+  {dir:"left",    s:"←", cell:3},{dir:null,   s:"",  cell:4},{dir:"right",    s:"→", cell:5},
+  {dir:"downleft",s:"↙", cell:6},{dir:"down", s:"↓", cell:7},{dir:"downright",s:"↘", cell:8},
+];
+
+const state = {
+  pxPerMM: Math.max(screen.width,1)/300,  // 仮
+  calPx: 0,
+  distanceMM: 300, mode:4, eye:"両眼", input:"key",
+  dirs: DIRS4, levelIdx:0, best:null, trial:0, correct:0, curDir:null,
+  results:{}
+};
+
+function go(id){
+  document.querySelectorAll(".screen").forEach(s=>s.classList.remove("on"));
+  document.getElementById(id).classList.add("on");
+}
+
+/* ---- 較正 ---- */
+function calSet(px){
+  state.calPx = +px;
+  document.getElementById("calBar").style.width = px+"px";
+  const ppm = state.calPx/CARD_MM;
+  document.getElementById("calInfo").textContent =
+    `現在: 1mm = ${ppm.toFixed(2)} px （このバー ≒ ${(state.calPx/ppm).toFixed(1)} mm）`;
+}
+function calAdj(d){ const r=document.getElementById("calRange"); r.value=+r.value+d; calSet(r.value); }
+(function initCal(){
+  // 初期バー幅 = 85.6mm を 96dpi 相当(3.78px/mm)で
+  const init = Math.round(CARD_MM*3.78);
+  const r=document.getElementById("calRange"); r.value=init; calSet(init);
+  window.addEventListener("keydown", e=>{
+    if(!document.getElementById("s1").classList.contains("on")) return;
+    if(e.key==="ArrowLeft"){ calAdj(-4); e.preventDefault(); }
+    if(e.key==="ArrowRight"){ calAdj(4); e.preventDefault(); }
+  });
+})();
+
+/* ---- セグメント選択 ---- */
+function segSetup(id, cb){
+  const wrap=document.getElementById(id);
+  wrap.querySelectorAll("button").forEach(b=>{
+    b.onclick=()=>{ wrap.querySelectorAll("button").forEach(x=>x.classList.remove("sel")); b.classList.add("sel"); cb(b.dataset.v); };
+  });
+}
+segSetup("segDist", v=>{ document.getElementById("distCustom").style.display = (v==="custom")?"inline-block":"none"; });
+segSetup("segMode", ()=>{}); segSetup("segEye", ()=>{}); segSetup("segInput", ()=>{});
+function selVal(id){ const b=document.querySelector("#"+id+" button.sel"); return b?b.dataset.v:null; }
+
+/* ---- 検査 ---- */
+function startTest(){
+  state.pxPerMM = state.calPx/CARD_MM;
+  let dv = selVal("segDist");
+  let cm = (dv==="custom") ? parseFloat(document.getElementById("distCustom").value||"30") : parseFloat(dv);
+  if(!(cm>0)) cm=30;
+  state.distanceMM = cm*10;
+  state.mode = parseInt(selVal("segMode"),10);
+  state.eye = selVal("segEye");
+  state.input = selVal("segInput");
+  state.dirs = (state.mode===8)?DIRS8:DIRS4;
+  state.levelIdx = 0; state.best = null;
+  buildPad();
+  go("test");
+  startLevel();
+}
+function gapPx(acuity){ return state.distanceMM/acuity*(Math.PI/10800)*state.pxPerMM; }
+
+function startLevel(){
+  if(state.levelIdx>=LEVELS.length){ finish(); return; }
+  state.trial=0; state.correct=0; nextTrial();
+}
+function nextTrial(){
+  const acuity=LEVELS[state.levelIdx];
+  const dirKeys=Object.keys(state.dirs);
+  state.curDir=dirKeys[Math.floor(Math.random()*dirKeys.length)];
+  document.getElementById("prog").textContent =
+    `視力 ${acuity.toFixed(2)} 測定中 ( ${state.trial+1} / ${TRIALS} 問 )  目=${state.eye}`;
+  document.getElementById("hint").textContent =
+    (state.input!=="btn") ? ("矢印キーで回答"+(state.mode===8?"（斜め:7913 / QEZC）":"")) : "下のボタンで回答";
+  drawC(acuity, state.dirs[state.curDir]);
+}
+function drawC(acuity, rotDeg){
+  const g=gapPx(acuity);
+  const box=document.getElementById("ccontain");
+  if(g<1){
+    box.innerHTML = `<div class="big" style="color:#c0392b;max-width:80vw;text-align:center">
+      この距離では視力 ${acuity.toFixed(2)} は画面の解像度を超えます。<br>距離を伸ばすか低い視力で測ってください。</div>`;
+    return;
+  }
+  const R=2*g, sw=g, size=Math.ceil(5*g)+4, c=size/2;
+  // すき間を右に：円を描き、右端に背景色の矩形を重ねる。<g>を回転。
+  const svg=`<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+    <g transform="rotate(${rotDeg} ${c} ${c})">
+      <circle cx="${c}" cy="${c}" r="${R}" fill="none" stroke="#000" stroke-width="${sw}"/>
+      <rect x="${c+R-sw*0.7}" y="${c-sw*0.75}" width="${sw*1.6}" height="${sw*1.5}" fill="#fff"/>
+    </g></svg>`;
+  box.innerHTML=svg;
+}
+function answer(dir){
+  if(!document.getElementById("test").classList.contains("on")) return;
+  if(dir==null) return;
+  if(state.mode===4 && !(dir in DIRS4)) return;
+  if(dir===state.curDir) state.correct++;
+  state.trial++;
+  if(state.trial>=TRIALS){
+    if(state.correct>=PASS){ state.best=LEVELS[state.levelIdx]; state.levelIdx++; startLevel(); }
+    else finish();
+  } else nextTrial();
+}
+// キーボード
+window.addEventListener("keydown", e=>{
+  if(!document.getElementById("test").classList.contains("on")) return;
+  if(state.input==="btn") return;
+  const dir=KEYMAP[e.code];
+  if(dir){ e.preventDefault(); answer(dir); }
+});
+// 画面パッド
+function buildPad(){
+  const pad=document.getElementById("pad");
+  pad.style.display = (state.input==="key")?"none":"grid";
+  pad.innerHTML="";
+  const cells=new Array(9).fill(null);
+  PAD.forEach(p=>cells[p.cell]=p);
+  for(let i=0;i<9;i++){
+    const p=cells[i], b=document.createElement("button");
+    if(!p||!p.dir){ b.className="hide"; }
+    else {
+      b.textContent=p.s; b.dataset.dir=p.dir;
+      if(state.mode===4 && !(p.dir in DIRS4)) b.className="hide";
+      b.onclick=()=>answer(p.dir);
+    }
+    pad.appendChild(b);
+  }
+}
+
+/* ---- 結果 ---- */
+function finish(){
+  state.results[state.eye]=state.best;
+  const box=document.getElementById("resultBox");
+  let html;
+  if(state.best==null){
+    html=`<div class="result" style="color:#c0392b">測定できませんでした</div>
+      <p>最初の視力でも届きませんでした。較正・距離を見直すか、度数の合ったメガネで再検査してください。</p>`;
+  } else {
+    html=`<div class="result">${state.eye} の視力 ＝ 約 ${state.best.toFixed(2)}</div>`;
+  }
+  const keys=Object.keys(state.results);
+  if(keys.length){
+    html+=`<p class="muted">${keys.map(k=>k+":"+(state.results[k]==null?"—":state.results[k].toFixed(2))).join("　")}</p>`;
+  }
+  box.innerHTML=html;
+  go("s4");
+}
+</script>
+</body>
+</html>
