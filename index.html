@@ -51,7 +51,7 @@
       ※ これは<strong>スクリーニング</strong>です。正式な視力・度数は眼科／眼鏡店で確認してください。<br>
       運転免許は「<strong>両眼で0.5以上（メガネ・コンタクト可）</strong>」です。
     </div>
-    <button class="primary" onclick="go('s1')">はじめる</button>
+    <button class="primary" onclick="start0()">はじめる</button>
   </section>
 
   <!-- 1. 較正 -->
@@ -158,12 +158,13 @@ const PAD = [
   {dir:"downleft",s:"↙", cell:6},{dir:"down", s:"↓", cell:7},{dir:"downright",s:"↘", cell:8},
 ];
 
+const MIN_GAP_PX = 1.2;   // これ未満のすき間は画面で正しく描けない＝測定上限
 const state = {
   pxPerMM: Math.max(screen.width,1)/300,  // 仮
   calPx: 0,
   distanceMM: 300, mode:4, eye:"両眼", input:"key",
   dirs: DIRS4, levelIdx:0, best:null, trial:0, correct:0, curDir:null,
-  results:{}
+  results:{}, stoppedByLimit:false
 };
 
 function go(id){
@@ -172,17 +173,26 @@ function go(id){
 }
 
 /* ---- 較正 ---- */
+const CAL_KEY = "vision_calPx";
 function calSet(px){
   state.calPx = +px;
   document.getElementById("calBar").style.width = px+"px";
   const ppm = state.calPx/CARD_MM;
   document.getElementById("calInfo").textContent =
     `現在: 1mm = ${ppm.toFixed(2)} px （このバー ≒ ${(state.calPx/ppm).toFixed(1)} mm）`;
+  try { localStorage.setItem(CAL_KEY, String(state.calPx)); } catch(e){}
+}
+// 保存済み較正があれば較正をとばす（やり直しは設定画面の「較正に戻る」から）
+function start0(){
+  let saved = 0;
+  try { saved = parseFloat(localStorage.getItem(CAL_KEY)||"0"); } catch(e){}
+  if(saved>0){ state.calPx = saved; go('s2'); } else { go('s1'); }
 }
 function calAdj(d){ const r=document.getElementById("calRange"); r.value=+r.value+d; calSet(r.value); }
 (function initCal(){
-  // 初期バー幅 = 85.6mm を 96dpi 相当(3.78px/mm)で
-  const init = Math.round(CARD_MM*3.78);
+  // 保存済み較正があればそれを初期値に、なければ 96dpi 相当(3.78px/mm)
+  let saved=0; try { saved=parseFloat(localStorage.getItem(CAL_KEY)||"0"); } catch(e){}
+  const init = (saved>0)?Math.round(saved):Math.round(CARD_MM*3.78);
   const r=document.getElementById("calRange"); r.value=init; calSet(init);
   window.addEventListener("keydown", e=>{
     if(!document.getElementById("s1").classList.contains("on")) return;
@@ -213,7 +223,7 @@ function startTest(){
   state.eye = selVal("segEye");
   state.input = selVal("segInput");
   state.dirs = (state.mode===8)?DIRS8:DIRS4;
-  state.levelIdx = 0; state.best = null;
+  state.levelIdx = 0; state.best = null; state.stoppedByLimit = false;
   buildPad();
   go("test");
   startLevel();
@@ -222,12 +232,16 @@ function gapPx(acuity){ return state.distanceMM/acuity*(Math.PI/10800)*state.pxP
 
 function startLevel(){
   if(state.levelIdx>=LEVELS.length){ finish(); return; }
+  // この距離・画面でこれ以上は描けない → ここで自動終了（余計な回答不要）
+  if(gapPx(LEVELS[state.levelIdx]) < MIN_GAP_PX){ state.stoppedByLimit=true; finish(); return; }
   state.trial=0; state.correct=0; nextTrial();
 }
 function nextTrial(){
   const acuity=LEVELS[state.levelIdx];
   const dirKeys=Object.keys(state.dirs);
-  state.curDir=dirKeys[Math.floor(Math.random()*dirKeys.length)];
+  let d; do { d=dirKeys[Math.floor(Math.random()*dirKeys.length)]; }
+  while(dirKeys.length>1 && d===state.curDir);
+  state.curDir=d;
   document.getElementById("prog").textContent =
     `視力 ${acuity.toFixed(2)} 測定中 ( ${state.trial+1} / ${TRIALS} 問 )  目=${state.eye}`;
   document.getElementById("hint").textContent =
@@ -296,6 +310,10 @@ function finish(){
   if(state.best==null){
     html=`<div class="result" style="color:#c0392b">測定できませんでした</div>
       <p>最初の視力でも届きませんでした。較正・距離を見直すか、度数の合ったメガネで再検査してください。</p>`;
+  } else if(state.stoppedByLimit){
+    html=`<div class="result">${state.eye} の視力 ＝ ${state.best.toFixed(2)} 以上</div>
+      <p class="muted">この距離・画面で表示できる上限（${state.best.toFixed(2)}）まで正解しました。これ以上は正しく描けないため、ここで終了しました。
+      もっと高い視力まで測るには、設定で距離を長く（2〜3mなど）してください。</p>`;
   } else {
     html=`<div class="result">${state.eye} の視力 ＝ 約 ${state.best.toFixed(2)}</div>`;
   }
